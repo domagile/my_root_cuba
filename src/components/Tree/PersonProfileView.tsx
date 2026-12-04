@@ -13,7 +13,6 @@ import {
   GitFork,
   Compass,
   FileText,
-  Mail,
   Calendar,
   MapPin,
   Heart,
@@ -103,7 +102,6 @@ export const PersonProfileView: React.FC<PersonProfileViewProps> = ({
   onOpenAddRelation,
   onOpenFamilyQuickAdd,
   onOpenReport,
-  onOpenContact,
   onDeletePerson,
   onDeleteAncestors,
   isReadOnly = false
@@ -841,21 +839,6 @@ export const PersonProfileView: React.FC<PersonProfileViewProps> = ({
               ) : null}
             </button>
 
-            {onOpenKinshipWith && (
-              <button
-                type="button"
-                onClick={() => {
-                  onOpenKinshipWith(person.id);
-                  onClose();
-                }}
-                className="p-1.5 sm:px-2.5 sm:py-1.5 rounded-xl border border-stone-300 dark:border-slate-700 hover:bg-stone-100 dark:hover:bg-slate-800 text-neutral-700 dark:text-neutral-300 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
-                title="Розрахувати ступінь спорідненості"
-              >
-                <Compass className="w-3.5 h-3.5 text-sky-500" />
-                <span className="hidden sm:inline">Спорідненість</span>
-              </button>
-            )}
-
             {onOpenReport && (
               <button
                 type="button"
@@ -865,18 +848,6 @@ export const PersonProfileView: React.FC<PersonProfileViewProps> = ({
               >
                 <FileText className="w-3.5 h-3.5 text-amber-500" />
                 <span className="hidden sm:inline">Звіт</span>
-              </button>
-            )}
-
-            {onOpenContact && (
-              <button
-                type="button"
-                onClick={onOpenContact}
-                className="p-1.5 sm:px-2.5 sm:py-1.5 rounded-xl border border-stone-300 dark:border-slate-700 hover:bg-stone-100 dark:hover:bg-slate-800 text-neutral-700 dark:text-neutral-300 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
-                title="Написати автору"
-              >
-                <Mail className="w-3.5 h-3.5 text-[#B88E3E]" />
-                <span className="hidden sm:inline">Контакт</span>
               </button>
             )}
 
@@ -900,37 +871,6 @@ export const PersonProfileView: React.FC<PersonProfileViewProps> = ({
               )}
             </button>
 
-            <button
-              type="button"
-              onClick={handleDeleteAncestorsClick}
-              disabled={!hasAncestors}
-              className={`px-2.5 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition-colors shrink-0 shadow-xs ${
-                !hasAncestors
-                  ? 'opacity-40 cursor-not-allowed border-stone-200 dark:border-slate-800 text-stone-400'
-                  : 'border-amber-500/40 hover:border-amber-500 hover:bg-amber-500/10 text-amber-600 dark:text-amber-400 cursor-pointer'
-              }`}
-              title={
-                !hasAncestors
-                  ? 'У цієї особи немає висхідних предків у дереві'
-                  : 'Видалити всіх предків цієї особи з родинного дерева'
-              }
-            >
-              <GitFork className="w-3.5 h-3.5 shrink-0" />
-              <span className="whitespace-nowrap">Видалити предків</span>
-              {!hasAncestors && <span className="text-[10px] font-normal opacity-60">(немає)</span>}
-            </button>
-
-            {onDeletePerson && !isReadOnly && (
-              <button
-                type="button"
-                onClick={onDeletePerson}
-                className="p-1.5 sm:px-2.5 sm:py-1.5 rounded-xl border border-rose-500/30 hover:border-rose-500/60 hover:bg-rose-500/10 text-rose-600 dark:text-rose-400 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
-                title="Видалити особу з бази даних"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Видалити</span>
-              </button>
-            )}
           </div>
         </div>
 
