@@ -2959,7 +2959,8 @@ export const AddPersonModal: React.FC<AddPersonModalProps> = ({
       <div
         className={`w-full max-w-6xl h-[92vh] flex flex-col rounded-2xl md:rounded-3xl ${theme.cardBg} border ${theme.cardBorder} shadow-2xl overflow-hidden transition-all`}
       >
-        {/* Top Header Bar */}
+        {/* Editing and loading use this header; the profile owns its single view header. */}
+        {!(formMode === 'view' && effectivePerson) && (
         <div className="px-4 sm:px-5 py-3 flex items-center justify-between border-b border-black/10 dark:border-white/10 shrink-0 bg-black/5 dark:bg-white/5 gap-2">
           <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             <div className="w-9 h-9 rounded-xl bg-[#B88E3E]/20 text-[#B88E3E] flex items-center justify-center shrink-0 border border-[#B88E3E]/30 shadow-xs">
@@ -2985,19 +2986,6 @@ export const AddPersonModal: React.FC<AddPersonModalProps> = ({
           </div>
           
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            {/* When in view mode, PersonProfileView already contains all profile actions. Only show Edit & Close */}
-            {effectivePerson && formMode === 'view' && !isReadOnly && (
-              <button
-                type="button"
-                onClick={() => setFormMode('full')}
-                className="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 font-bold text-xs flex items-center gap-1.5 shadow-sm cursor-pointer transition-transform active:scale-95"
-                title="Перейти до редагування картки особи"
-              >
-                <Pencil className="w-3.5 h-3.5 stroke-[2.5]" />
-                <span>Редагувати</span>
-              </button>
-            )}
-
             {/* When in edit / create mode, show standard tools and switchers */}
             {effectivePerson && formMode !== 'view' && (
               <>
@@ -3084,9 +3072,10 @@ export const AddPersonModal: React.FC<AddPersonModalProps> = ({
             </button>
           </div>
         </div>
+        )}
 
         {/* Draft Recovery Banner */}
-        {showDraftBanner && availableDraft && (
+        {formMode !== 'view' && showDraftBanner && availableDraft && (
           <div className="px-4 py-2 bg-amber-500/15 border-b border-amber-500/30 text-xs flex flex-wrap items-center justify-between gap-2 text-amber-500 shrink-0">
             <div className="flex items-center gap-2 font-medium">
               <Sparkles className="w-4 h-4 text-amber-500 shrink-0" />
@@ -3122,7 +3111,7 @@ export const AddPersonModal: React.FC<AddPersonModalProps> = ({
               sources={sources}
               events={events}
               onStartEdit={() => setFormMode('full')}
-              onClose={onClose}
+              onClose={handleSafeClose}
               onSelectPerson={(id) => {
                 if (onSelectPerson) {
                   onSelectPerson(id);

@@ -314,6 +314,7 @@ export async function uploadFileToGitHub(params: {
   path: string;
   fileBase64: string;
   commitMessage: string;
+  signal?: AbortSignal;
 }): Promise<{
   success: boolean;
   rawUrl?: string;
@@ -339,13 +340,21 @@ export async function uploadFileToGitHub(params: {
     base64Content = base64Content.split(',')[1];
   }
 
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  if (params.signal?.aborted) controller.abort();
+  params.signal?.addEventListener('abort', abort, { once: true });
+  const timeout = setTimeout(abort, 60_000);
+
   try {
+    if (controller.signal.aborted) throw new Error('Завантаження скасовано.');
     // 1. Check if file already exists at this path to obtain its SHA (for update)
     let existingSha: string | undefined;
     try {
       const getFileRes = await fetch(
         `https://api.github.com/repos/${owner}/${repo}/contents/${encodeURIComponent(cleanPath).replace(/%2F/g, '/')}?ref=${branch || 'main'}`,
         {
+          signal: controller.signal,
           headers: {
             Authorization: `Bearer ${token}`,
             Accept: 'application/vnd.github.v3+json'
@@ -360,6 +369,8 @@ export async function uploadFileToGitHub(params: {
     } catch {
       // file doesn't exist yet, proceed with create
     }
+
+    if (controller.signal.aborted) throw new Error('Завантаження скасовано або час очікування вичерпано.');
 
     // 2. PUT contents to GitHub
     const putPayload: any = {
@@ -376,6 +387,7 @@ export async function uploadFileToGitHub(params: {
       `https://api.github.com/repos/${owner}/${repo}/contents/${encodeURIComponent(cleanPath).replace(/%2F/g, '/')}`,
       {
         method: 'PUT',
+        signal: controller.signal,
         headers: {
           Authorization: `Bearer ${token}`,
           Accept: 'application/vnd.github.v3+json',
@@ -407,6 +419,9 @@ export async function uploadFileToGitHub(params: {
       success: false,
       error: `Помилка мережі при завантаженні на GitHub: ${err.message || String(err)}`
     };
+  } finally {
+    clearTimeout(timeout);
+    params.signal?.removeEventListener('abort', abort);
   }
 }
 

@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useMemo, useEffect, useRef, useId } from 'react';
 import {
   User,
   Pencil,
@@ -43,9 +43,11 @@ import {
   Search,
   Scissors,
   AlertTriangle,
-  Archive
+  Archive,
+  X
 } from 'lucide-react';
 import { Person, Gender } from '../../types';
+import { PersonProfileActions } from './PersonProfileActions';
 import { PersonDocumentsSection } from '../PersonDocumentsSection';
 import { EventScanBadge } from '../common/EventScanBadge';
 import { isPersonMale, isPersonFemale } from '../../rodovid/utils/genderUtils';
@@ -58,9 +60,7 @@ import { getPersonAncestorsIds } from '../../rodovid/utils/mergeDatabase';
 import {
   calculateKinship,
   findRootPerson,
-  getFullName,
-  KinshipCalculationResult,
-  KinshipPathStep
+  getFullName
 } from '../../rodovid/utils/relationship';
 
 export interface PersonProfileViewProps {
@@ -114,8 +114,19 @@ export const PersonProfileView: React.FC<PersonProfileViewProps> = ({
   // Collapsible sections for family block
   const [isSpouseChildrenOpen, setIsSpouseChildrenOpen] = useState<boolean>(true);
   const [isParentsChildrenOpen, setIsParentsChildrenOpen] = useState<boolean>(true);
-  const [activeTab, setActiveTab] = useState<'family' | 'kinship_line' | 'bio' | 'events' | 'documents' | 'photos'>('family');
+  const [activeTab, setActiveTab] = useState<'family' | 'bio' | 'documents'>('family');
   const [copiedKinshipLine, setCopiedKinshipLine] = useState<boolean>(false);
+  const profileId = useId();
+  const contentRef = useRef<HTMLDivElement>(null);
+  const tabs = [
+    { id: 'family', label: 'Родина' },
+    { id: 'bio', label: 'Біографія' },
+    { id: 'documents', label: 'Документи' }
+  ] as const;
+
+  useEffect(() => setActiveTab('family'), [person.id]);
+  useEffect(() => { contentRef.current?.scrollTo({ top: 0 }); }, [activeTab, person.id]);
+
   const updatePerson = useGenealogyStore((s) => s.updatePerson);
 
   // Root person of tree
@@ -212,41 +223,6 @@ export const PersonProfileView: React.FC<PersonProfileViewProps> = ({
 
   // Backwards compatibility alias
   const kinshipToRoot = kinshipToSelected;
-
-  // Horizontal scroll state and handlers for kinship chain
-  const kinshipChainScrollRef = useRef<HTMLDivElement>(null);
-  const [canScrollLeft, setCanScrollLeft] = useState(false);
-  const [canScrollRight, setCanScrollRight] = useState(false);
-
-  const checkKinshipScroll = useCallback(() => {
-    const el = kinshipChainScrollRef.current;
-    if (!el) return;
-    setCanScrollLeft(el.scrollLeft > 6);
-    setCanScrollRight(el.scrollLeft + el.clientWidth < el.scrollWidth - 6);
-  }, []);
-
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      checkKinshipScroll();
-    }, 120);
-    const el = kinshipChainScrollRef.current;
-    if (!el) return () => clearTimeout(timer);
-
-    el.addEventListener('scroll', checkKinshipScroll, { passive: true });
-    window.addEventListener('resize', checkKinshipScroll);
-    return () => {
-      clearTimeout(timer);
-      el.removeEventListener('scroll', checkKinshipScroll);
-      window.removeEventListener('resize', checkKinshipScroll);
-    };
-  }, [kinshipToSelected?.path, checkKinshipScroll]);
-
-  const handleScrollKinship = (direction: 'left' | 'right') => {
-    if (!kinshipChainScrollRef.current) return;
-    const amount = direction === 'left' ? -260 : 260;
-    kinshipChainScrollRef.current.scrollBy({ left: amount, behavior: 'smooth' });
-    setTimeout(checkKinshipScroll, 320);
-  };
 
   const handleCopyKinshipText = () => {
     if (!kinshipToSelected || !kinshipToSelected.path || kinshipToSelected.path.length === 0 || !selectedKinshipPerson) return;
@@ -391,12 +367,6 @@ export const PersonProfileView: React.FC<PersonProfileViewProps> = ({
 
     return list.sort(comparePersonsByAge);
   }, [person, father, mother, families, persons]);
-
-  // All children of the parents (active person + siblings, sorted chronologically)
-  const parentsChildren = useMemo(() => {
-    const all = [person, ...siblings];
-    return all.sort(comparePersonsByAge);
-  }, [person, siblings]);
 
   const hasAncestors = useMemo(() => {
     if (father || mother || person.fatherId || person.motherId || person.parentFamilyId) {
@@ -609,11 +579,11 @@ export const PersonProfileView: React.FC<PersonProfileViewProps> = ({
       pLifespan = `?–${pDYear}`;
     }
 
-    const pCode = formatFSCode(p.id);
 
     return (
       <div
         key={keyOverride || `${p.id}_${roleLabel || ''}`}
+        data-person-id={p.id}
         onClick={(e) => {
           if (e.metaKey || e.ctrlKey || e.button === 1) {
             openPersonInNewWindow(p.id, { mode: 'view' });
@@ -669,8 +639,6 @@ export const PersonProfileView: React.FC<PersonProfileViewProps> = ({
             </div>
             <div className="text-xs text-neutral-500 dark:text-slate-400 font-mono flex items-center gap-1.5 mt-0.5">
               {pLifespan && <span>{pLifespan}</span>}
-              {pLifespan && pCode && <span>•</span>}
-              {pCode && <span className="tracking-wider">{pCode}</span>}
             </div>
           </div>
         </div>
@@ -713,939 +681,77 @@ export const PersonProfileView: React.FC<PersonProfileViewProps> = ({
 
   return (
     <div className="flex flex-col h-full bg-stone-50 dark:bg-[#14171c] text-neutral-900 dark:text-neutral-100 overflow-hidden">
-        {/* Top Profile Header Bar */}
-        <div className="p-4 sm:p-5 border-b border-stone-200 dark:border-[#2b3038] bg-white dark:bg-[#1a1e24] flex flex-col gap-3.5 shrink-0 shadow-xs">
-          <div className="flex items-start sm:items-center gap-3.5 min-w-0 w-full">
-            <div
-              className={`w-12 h-12 rounded-full flex items-center justify-center shrink-0 border-2 shadow-xs ${
-                isMale
-                  ? 'bg-sky-100 dark:bg-sky-950 border-sky-400 text-sky-600 dark:text-sky-300'
-                  : isFemale
-                  ? 'bg-rose-100 dark:bg-rose-950 border-rose-400 text-rose-600 dark:text-rose-300'
-                  : 'bg-slate-100 dark:bg-slate-800 border-slate-400 text-slate-600 dark:text-slate-300'
-              }`}
-            >
-              {person.avatarUrl || person.photoUrl ? (
-                <img
-                  src={person.avatarUrl || person.photoUrl}
-                  alt={firstName}
-                  className="w-full h-full rounded-full object-cover"
-                />
-              ) : (
-                <User className="w-6 h-6 stroke-[1.8]" />
-              )}
-            </div>
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
-                <h2 className="font-extrabold text-base sm:text-lg text-neutral-900 dark:text-white leading-tight break-words">
-                  {lastName} {hasMaiden && <span className="text-amber-600 dark:text-amber-400 font-semibold">({maidenName}) </span>}
-                  {firstName} {patronymic}
-                </h2>
-                {fsCode && (
-                  <span className="px-2 py-0.5 rounded text-[11px] font-mono font-bold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-300/60 dark:border-slate-700 shrink-0">
-                    {fsCode}
-                  </span>
-                )}
-                {(() => {
-                  const rod = person.clan || getPersonRodName(person);
-                  return rod ? (
-                    <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/30 flex items-center gap-1 shrink-0" title="Рід (Родова лінія)">
-                      <Crown className="w-3 h-3" />
-                      <span>{formatClanName(rod)}</span>
-                    </span>
-                  ) : null;
-                })()}
-                {person.researchBranch && person.researchBranch !== "Без прив'язки" && (
-                  <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30 flex items-center gap-1 shrink-0" title="Гілка дослідження">
-                    <GitFork className="w-3 h-3" />
-                    <span>{person.researchBranch}</span>
-                  </span>
-                )}
-                {(() => {
-                  const metricStatus = getMetricSearchStatus(person);
-                  const cfg = getMetricStatusConfig(metricStatus);
-                  return (
-                    <span className={`px-2 py-0.5 rounded text-[11px] font-semibold border flex items-center gap-1 shrink-0 ${cfg.badgeClass}`} title={cfg.description}>
-                      <span>{cfg.icon}</span>
-                      <span>{cfg.label}</span>
-                    </span>
-                  );
-                })()}
-              </div>
-              <div className="text-xs text-neutral-500 dark:text-slate-400 flex items-center gap-2 flex-wrap mt-1.5">
-                <span>{lifespanStr}</span>
-                {person.birthPlace && (
-                  <>
-                    <span>•</span>
-                    <span className="flex items-center gap-1">
-                      <MapPin className="w-3 h-3 text-slate-400 shrink-0" />
-                      <span>{person.birthPlace}</span>
-                    </span>
-                  </>
-                )}
-              </div>
-            </div>
+      <header className="px-4 sm:px-6 py-4 border-b border-stone-200 dark:border-stone-700 bg-white dark:bg-[#1a1e24] shrink-0">
+        <div className="flex items-start gap-3">
+          <div className={`hidden sm:flex w-10 h-10 rounded-full items-center justify-center shrink-0 ${isMale ? 'bg-sky-50 text-sky-600 dark:bg-sky-950 dark:text-sky-300' : isFemale ? 'bg-rose-50 text-rose-600 dark:bg-rose-950 dark:text-rose-300' : 'bg-stone-100 text-stone-500 dark:bg-stone-800'}`}>
+            {person.avatarUrl || person.photoUrl ? (
+              <img src={person.avatarUrl || person.photoUrl} alt="" className="w-full h-full rounded-full object-cover" />
+            ) : <User className="w-5 h-5" />}
           </div>
-
-          {/* Action Controls in Header Toolbar - dedicated row with clear wrap and no overlap */}
-          <div className="flex items-center gap-2 flex-wrap pt-2.5 border-t border-stone-200/70 dark:border-[#272c33] w-full">
-            {/* Main Edit Person Icon / Button */}
-            {!isReadOnly && (
-              <button
-                type="button"
-                onClick={onStartEdit}
-                className="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 font-bold text-xs flex items-center gap-1.5 shadow-sm transition-transform active:scale-95 cursor-pointer"
-                title="Перейти до редагування картки особи"
-              >
-                <Pencil className="w-3.5 h-3.5 stroke-[2.5]" />
-                <span>Редагувати</span>
-              </button>
-            )}
-
+          <div className="min-w-0 flex-1">
+            <h2 className="font-semibold text-base sm:text-lg leading-snug break-words">
+              {lastName} {hasMaiden && <span className="font-normal text-stone-500 dark:text-stone-400">({maidenName}) </span>}{firstName} {patronymic}
+            </h2>
+            <p className="mt-1 text-xs sm:text-sm text-stone-500 dark:text-stone-400 break-words">
+              {lifespanStr}{person.birthPlace && <> · {person.birthPlace}</>}
+            </p>
+          </div>
+          <div className="flex items-center gap-1 sm:gap-2 shrink-0">
             {onChangeRoot && (
-              <button
-                type="button"
-                onClick={() => {
-                  onChangeRoot(person.id);
-                  onClose();
-                }}
-                className="p-1.5 sm:px-2.5 sm:py-1.5 rounded-xl border border-stone-300 dark:border-slate-700 hover:bg-stone-100 dark:hover:bg-slate-800 text-neutral-700 dark:text-neutral-300 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
-                title="Фокусувати дерево на цій особі"
-              >
-                <GitFork className="w-3.5 h-3.5 text-emerald-500" />
-                <span className="hidden sm:inline">В дерево</span>
+              <button type="button" onClick={() => { onChangeRoot(person.id); onClose(); }} aria-label="Показати особу в дереві" title="Показати особу в дереві" className="p-2 sm:px-3 rounded-lg border border-stone-200 dark:border-stone-700 hover:bg-stone-50 dark:hover:bg-stone-800 text-xs font-medium flex items-center gap-1.5">
+                <GitFork className="w-4 h-4" /><span className="hidden sm:inline">У дереві</span>
               </button>
             )}
-
-            {/* Kinship Line Action Button */}
-            <button
-              type="button"
-              onClick={() => setActiveTab('kinship_line')}
-              className={`p-1.5 sm:px-2.5 sm:py-1.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ${
-                activeTab === 'kinship_line'
-                  ? 'bg-sky-600 text-white border-sky-500 shadow-sm'
-                  : 'border-sky-300/80 dark:border-sky-800 text-sky-700 dark:text-sky-300 hover:bg-sky-50 dark:hover:bg-sky-950/40'
-              }`}
-              title="Побачити родинну лінію та зв'язок"
-            >
-              <Dna className="w-3.5 h-3.5 text-sky-500" />
-              <span className="hidden sm:inline">Родинна лінія</span>
-              {isTargetRoot ? (
-                <span className="text-[10px] text-amber-500 font-bold">👑</span>
-              ) : kinshipToSelected ? (
-                <span className="text-[10px] px-1 py-0.2 rounded-full bg-sky-100 dark:bg-sky-900/60 font-mono">
-                  {kinshipToSelected.degree}
-                </span>
-              ) : null}
-            </button>
-
-            {onOpenReport && (
-              <button
-                type="button"
-                onClick={onOpenReport}
-                className="p-1.5 sm:px-2.5 sm:py-1.5 rounded-xl border border-stone-300 dark:border-slate-700 hover:bg-stone-100 dark:hover:bg-slate-800 text-neutral-700 dark:text-neutral-300 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
-                title="Звіт про особу"
-              >
-                <FileText className="w-3.5 h-3.5 text-amber-500" />
-                <span className="hidden sm:inline">Звіт</span>
+            {!isReadOnly && (
+              <button type="button" onClick={onStartEdit} aria-label="Редагувати картку" title="Редагувати картку" className="p-2 sm:px-3 rounded-lg bg-amber-500 hover:bg-amber-400 text-stone-950 text-xs font-semibold flex items-center gap-1.5">
+                <Pencil className="w-4 h-4" /><span className="hidden sm:inline">Редагувати</span>
               </button>
             )}
-
-            {/* Quick button to Documents tab */}
-            <button
-              type="button"
-              onClick={() => setActiveTab('documents')}
-              className={`p-1.5 sm:px-2.5 sm:py-1.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ${
-                activeTab === 'documents'
-                  ? 'bg-[#B88E3E] text-white border-[#B88E3E] shadow-sm'
-                  : 'border-amber-400/80 dark:border-amber-700/60 text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/40'
-              }`}
-              title="Переглянути та прикріпити архівні документи, скани та метрики"
-            >
-              <FileText className="w-3.5 h-3.5 text-[#B88E3E]" />
-              <span className="hidden sm:inline">Документи</span>
-              {(person.documents?.length || 0) > 0 && (
-                <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-amber-500/20 text-amber-700 dark:text-amber-300 font-mono">
-                  {person.documents?.length}
-                </span>
-              )}
-            </button>
-
+            <PersonProfileActions personId={person.id} isReadOnly={isReadOnly} hasAncestors={hasAncestors} onOpenReport={onOpenReport} onDeletePerson={onDeletePerson} onDeleteAncestors={handleDeleteAncestorsClick} />
+            <button type="button" onClick={onClose} aria-label="Закрити картку" title="Закрити картку" className="p-2 rounded-lg text-stone-400 hover:text-stone-700 hover:bg-stone-100 dark:hover:bg-stone-800 dark:hover:text-stone-200"><X className="w-5 h-5" /></button>
           </div>
         </div>
-
-        {/* Tabs Navigation */}
-        <div
-          onWheel={(e) => {
-            if (e.deltaY !== 0) e.currentTarget.scrollLeft += e.deltaY;
-          }}
-          className="px-3 sm:px-6 border-b border-stone-200 dark:border-[#2b3038] bg-white dark:bg-[#1a1e24] flex items-center gap-1.5 overflow-x-auto custom-scrollbar flex-nowrap shrink-0"
-        >
-          <button
-            type="button"
-            onClick={() => setActiveTab('family')}
-            className={`px-3 py-2.5 text-xs font-bold border-b-2 transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
-              activeTab === 'family'
-                ? 'border-amber-500 text-amber-600 dark:text-amber-400'
-                : 'border-transparent text-neutral-600 dark:text-slate-400 hover:text-neutral-900 dark:hover:text-white'
-            }`}
-          >
-            <Users className="w-3.5 h-3.5 shrink-0" />
-            <span>Родина та зв'язки</span>
-            <span className="ml-1 px-1.5 py-0.2 rounded-full text-[10px] bg-slate-100 dark:bg-slate-800 font-mono">
-              {spouses.length + allChildren.length + (father ? 1 : 0) + (mother ? 1 : 0) + siblings.length}
-            </span>
+      </header>
+      <div role="tablist" aria-label="Розділи картки" className="px-4 sm:px-6 flex gap-4 sm:gap-6 border-b border-stone-200 dark:border-stone-700 bg-white dark:bg-[#1a1e24] shrink-0"
+        onKeyDown={(event) => {
+          const index = tabs.findIndex((tab) => tab.id === activeTab);
+          let next: number;
+          if (event.key === 'ArrowRight') next = (index + 1) % tabs.length;
+          else if (event.key === 'ArrowLeft') next = (index - 1 + tabs.length) % tabs.length;
+          else if (event.key === 'Home') next = 0;
+          else if (event.key === 'End') next = tabs.length - 1;
+          else return;
+          event.preventDefault();
+          setActiveTab(tabs[next].id);
+          event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus();
+        }}>
+        {tabs.map((tab) => (
+          <button key={tab.id} type="button" role="tab" id={`${profileId}-${tab.id}-tab`} aria-selected={activeTab === tab.id} aria-controls={`${profileId}-panel`} tabIndex={activeTab === tab.id ? 0 : -1} onClick={() => setActiveTab(tab.id)} className={`py-3 text-sm border-b-2 font-medium transition-colors ${activeTab === tab.id ? 'border-amber-500 text-stone-950 dark:text-white' : 'border-transparent text-stone-500 hover:text-stone-900 dark:hover:text-white'}`}>
+            {tab.label}
           </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('kinship_line')}
-            className={`px-3 py-2.5 text-xs font-bold border-b-2 transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
-              activeTab === 'kinship_line'
-                ? 'border-sky-500 text-sky-600 dark:text-sky-400'
-                : 'border-transparent text-neutral-600 dark:text-slate-400 hover:text-neutral-900 dark:hover:text-white'
-            }`}
-          >
-            <Dna className="w-3.5 h-3.5 text-sky-500 shrink-0" />
-            <span>Родинна лінія</span>
-            {isTargetRoot ? (
-              <span className="ml-1 px-1.5 py-0.2 rounded-full text-[10px] bg-amber-500/20 text-amber-500 font-bold">
-                Корінь 👑
-              </span>
-            ) : kinshipToSelected ? (
-              <span className="ml-1 px-1.5 py-0.2 rounded-full text-[10px] bg-sky-100 dark:bg-sky-950 text-sky-700 dark:text-sky-300 font-mono">
-                {kinshipToSelected.degree} {kinshipToSelected.degree === 1 ? 'крок' : kinshipToSelected.degree < 5 ? 'кроки' : 'кроків'}
-              </span>
-            ) : null}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('bio')}
-            className={`px-3 py-2.5 text-xs font-bold border-b-2 transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
-              activeTab === 'bio'
-                ? 'border-amber-500 text-amber-600 dark:text-amber-400'
-                : 'border-transparent text-neutral-600 dark:text-slate-400 hover:text-neutral-900 dark:hover:text-white'
-            }`}
-          >
-            <BookOpen className="w-3.5 h-3.5 shrink-0" />
-            <span>Біографія та дані</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('events')}
-            className={`px-3 py-2.5 text-xs font-bold border-b-2 transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
-              activeTab === 'events'
-                ? 'border-amber-500 text-amber-600 dark:text-amber-400'
-                : 'border-transparent text-neutral-600 dark:text-slate-400 hover:text-neutral-900 dark:hover:text-white'
-            }`}
-          >
-            <Calendar className="w-3.5 h-3.5 shrink-0" />
-            <span>Події життя</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('documents')}
-            className={`px-3 py-2.5 text-xs font-bold border-b-2 transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
-              activeTab === 'documents'
-                ? 'border-[#B88E3E] text-[#B88E3E]'
-                : 'border-transparent text-neutral-600 dark:text-slate-400 hover:text-neutral-900 dark:hover:text-white'
-            }`}
-          >
-            <FileText className="w-3.5 h-3.5 shrink-0" />
-            <span>Документи та метрики</span>
-            {(person.documents?.length || 0) > 0 && (
-              <span className="ml-1 px-1.5 py-0.2 rounded-full text-[10px] bg-[#B88E3E]/20 text-[#B88E3E] font-mono">
-                {person.documents?.length}
-              </span>
-            )}
-          </button>
-
-          {(person.photos && person.photos.length > 0) && (
-            <button
-              type="button"
-              onClick={() => setActiveTab('photos')}
-              className={`px-3 py-2.5 text-xs font-bold border-b-2 transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
-                activeTab === 'photos'
-                  ? 'border-amber-500 text-amber-600 dark:text-amber-400'
-                  : 'border-transparent text-neutral-600 dark:text-slate-400 hover:text-neutral-900 dark:hover:text-white'
-              }`}
-            >
-              <ImageIcon className="w-3.5 h-3.5 shrink-0" />
-              <span>Фото ({person.photos.length})</span>
-            </button>
-          )}
-        </div>
+        ))}
+      </div>
 
       {/* Main Content Area */}
-      <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-6 space-y-6">
+      <div ref={contentRef} role="tabpanel" id={`${profileId}-panel`} aria-labelledby={`${profileId}-${activeTab}-tab`} className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-6 space-y-6">
         {activeTab === 'family' && (
           <div className="space-y-6">
-            {/* Kinship Line to Selected Person (Родина та зв'язки з вибором особи зі списку) */}
-            <div className="bg-gradient-to-r from-sky-500/10 via-amber-500/5 to-emerald-500/10 dark:from-sky-950/30 dark:via-[#1e2329] dark:to-emerald-950/20 rounded-2xl border border-sky-200/80 dark:border-sky-800/60 p-4 sm:p-5 shadow-xs space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-sky-100 dark:border-sky-900/40">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-8 h-8 rounded-xl bg-sky-500/15 dark:bg-sky-500/25 flex items-center justify-center text-sky-600 dark:text-sky-400 shrink-0">
-                    <Dna className="w-4 h-4" />
-                  </div>
-                  <div>
-                    <h3 className="font-extrabold text-sm sm:text-base text-neutral-900 dark:text-white flex items-center gap-2">
-                      <span>Родинний зв'язок з вибраною особою</span>
-                      {isTargetRoot && (
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-600 dark:text-amber-400 border border-amber-500/30">
-                          Корінна особа 👑
-                        </span>
-                      )}
-                    </h3>
-                    <p className="text-xs text-neutral-500 dark:text-slate-400">
-                      {selectedKinshipPerson
-                        ? `Зв'язок між ${getFullName(person)} та ${getFullName(selectedKinshipPerson)}`
-                        : 'Виберіть особу зі списку родоводу для перегляду зв’язку'}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-1.5 shrink-0 self-start sm:self-auto flex-wrap">
-                  {selectedKinshipPerson && kinshipToSelected && kinshipToSelected.path && kinshipToSelected.path.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={handleShowKinshipLineInTree}
-                      className="px-2.5 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer"
-                      title="Відкрити дерево та підсвітити цю родинну лінію"
-                    >
-                      <GitFork className="w-3.5 h-3.5" />
-                      <span>Побачити в дереві</span>
-                    </button>
+            <details key={person.id} className="group rounded-xl border border-stone-200 dark:border-stone-700 bg-white dark:bg-[#1a1e24]">
+              <summary className="flex items-center gap-3 p-3 sm:px-4 cursor-pointer list-none [&::-webkit-details-marker]:hidden focus-visible:outline-2 focus-visible:outline-amber-500 rounded-xl">
+                <Dna className="w-4 h-4 text-stone-400 shrink-0" />
+                <span className="flex-1 min-w-0 text-sm">
+                <span className="font-medium">Родинний зв’язок</span>
+                  {selectedKinshipPerson && !isComparingWithSelf && (
+                  <span className="text-stone-500 dark:text-stone-400"> · {targetToPersonKinship?.relationshipName || kinshipToSelected?.relationshipName || getFullName(selectedKinshipPerson)}</span>
                   )}
-                  {selectedKinshipPerson && kinshipToSelected && (
-                    <button
-                      type="button"
-                      onClick={handleCopyKinshipText}
-                      className="px-2.5 py-1.5 rounded-xl border border-sky-200 dark:border-sky-800 hover:bg-sky-100/50 dark:hover:bg-sky-900/40 text-sky-700 dark:text-sky-300 font-semibold text-xs flex items-center gap-1.5 transition-colors cursor-pointer"
-                      title="Копіювати ланцюжок лінії"
-                    >
-                      {copiedKinshipLine ? <Check className="w-3 h-3 text-emerald-500" /> : <Copy className="w-3 h-3 text-slate-500" />}
-                      <span>{copiedKinshipLine ? 'Скопійовано' : 'Копіювати'}</span>
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('kinship_line')}
-                    className="px-2.5 py-1.5 rounded-xl border border-sky-300 dark:border-sky-800 hover:bg-sky-100/50 dark:hover:bg-sky-900/40 text-sky-700 dark:text-sky-300 font-semibold text-xs transition-colors cursor-pointer"
-                    title="Детальний ланцюжок родинної лінії"
-                  >
-                    <span>Детально</span>
-                    <ChevronRight className="w-3.5 h-3.5 inline ml-0.5" />
-                  </button>
-                </div>
-              </div>
-
-              {/* Person Selector Controls */}
-              <div className="bg-white/90 dark:bg-[#15191e]/90 rounded-xl border border-sky-200/70 dark:border-sky-900/40 p-3 space-y-2.5">
-                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-                  {/* Current Person (Поточна особа) */}
-                  <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-sky-100/90 dark:bg-sky-950/70 border border-sky-300/80 dark:border-sky-800 text-xs shrink-0 shadow-2xs">
-                    <div className="w-6 h-6 rounded-full bg-sky-500 text-white flex items-center justify-center font-bold text-xs shrink-0 shadow-2xs">
-                      {isPersonFemale(person) ? '♀' : isPersonMale(person) ? '♂' : '👤'}
-                    </div>
-                    <div className="flex flex-col min-w-0">
-                      <span className="text-[9px] font-bold uppercase tracking-wider text-sky-700 dark:text-sky-300 leading-tight">
-                        Поточна особа
-                      </span>
-                      <span className="font-extrabold text-neutral-900 dark:text-white leading-tight truncate max-w-[150px] sm:max-w-[200px]" title={getFullName(person)}>
-                        {getFullName(person)}
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Connection Arrow */}
-                  <div className="hidden sm:flex items-center text-sky-500 dark:text-sky-400 shrink-0" title="Зв'язок з особою">
-                    <ArrowRight className="w-4 h-4" />
-                  </div>
-
-                  {/* Search query input */}
-                  <div className="relative flex-1 min-w-[140px]">
-                    <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
-                    <input
-                      type="text"
-                      value={kinshipSearchQuery}
-                      onChange={(e) => setKinshipSearchQuery(e.target.value)}
-                      placeholder="Пошук за ім'ям або роком..."
-                      className="w-full pl-8 pr-6 py-1.5 text-xs rounded-lg border border-stone-300 dark:border-slate-700 bg-white dark:bg-[#1a1e24] text-neutral-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-sky-500"
-                    />
-                    {kinshipSearchQuery && (
-                      <button
-                        type="button"
-                        onClick={() => setKinshipSearchQuery('')}
-                        className="absolute right-2 top-1/2 -translate-y-1/2 text-[10px] text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
-                      >
-                        ✕
-                      </button>
-                    )}
-                  </div>
-
-                  {/* Select dropdown */}
-                  <select
-                    value={selectedKinshipPersonId}
-                    onChange={(e) => setSelectedKinshipPersonId(e.target.value)}
-                    className="flex-1 max-w-full sm:max-w-xs px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-stone-300 dark:border-slate-700 bg-white dark:bg-[#1a1e24] text-neutral-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-sky-500 cursor-pointer"
-                  >
-                    {filteredPersonsForKinship.length === 0 ? (
-                      <option value="" disabled>Нікого не знайдено</option>
-                    ) : (
-                      filteredPersonsForKinship.map((p) => {
-                        const isRoot = rootPerson && rootPerson.id === p.id;
-                        const pYear = p.birthYear ? ` (${p.birthYear}${p.deathYear ? `–${p.deathYear}` : p.isLiving ? '–живий' : ''})` : '';
-                        return (
-                          <option key={`sel_kin_${p.id}`} value={p.id}>
-                            {isRoot ? '👑 ' : ''}{getFullName(p)}{pYear}
-                          </option>
-                        );
-                      })
-                    )}
-                  </select>
-                </div>
-
-                {/* Quick Pick Chips */}
-                {quickKinshipTargets.length > 0 && (
-                  <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
-                    <span className="text-[11px] text-slate-400 shrink-0">Швидкий вибір:</span>
-                    {quickKinshipTargets.map((qt) => {
-                      const isSelected = selectedKinshipPersonId === qt.id;
-                      return (
-                        <button
-                          key={`quick_kin_${qt.id}`}
-                          type="button"
-                          onClick={() => setSelectedKinshipPersonId(qt.id)}
-                          className={`px-2 py-0.5 rounded-lg text-[11px] font-semibold flex items-center gap-1 transition-colors cursor-pointer ${
-                            isSelected
-                              ? 'bg-sky-600 text-white shadow-2xs'
-                              : 'bg-stone-100 dark:bg-slate-800 hover:bg-stone-200 dark:hover:bg-slate-700 text-neutral-700 dark:text-slate-300'
-                          }`}
-                        >
-                          <span>{qt.icon}</span>
-                          <span>{qt.label}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-
-              {/* Calculation Results */}
-              {isComparingWithSelf ? (
-                <div className="p-3 rounded-xl bg-amber-50/60 dark:bg-amber-950/20 border border-amber-200/60 dark:border-amber-900/40 text-xs text-amber-800 dark:text-amber-300 flex items-center gap-2">
-                  <span>ℹ️</span>
-                  <span>Вибрано ту саму особу. Будь ласка, виберіть іншого родича зі списку вище, щоб розрахувати ступінь спорідненості.</span>
-                </div>
-              ) : selectedKinshipPerson && kinshipToSelected ? (
-                <div className="space-y-3">
-                  <div className="flex flex-wrap items-center gap-2 text-xs">
-                    {/* Relationship Badge */}
-                    <div className="flex items-center gap-1.5 px-3 py-1 rounded-xl bg-sky-100 dark:bg-sky-950/80 text-sky-900 dark:text-sky-200 font-extrabold border border-sky-200 dark:border-sky-800 shadow-2xs">
-                      <span>{targetToPersonKinship?.relationshipName || kinshipToSelected.relationshipName}</span>
-                      {targetToPersonKinship?.relationshipName && kinshipToSelected.relationshipName && targetToPersonKinship.relationshipName !== kinshipToSelected.relationshipName && (
-                        <span className="text-[10px] font-normal text-sky-600 dark:text-sky-400">
-                          ({getFullName(person)}: {kinshipToSelected.relationshipName})
-                        </span>
-                      )}
-                    </div>
-
-                    <span className="px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-neutral-700 dark:text-slate-300 font-semibold font-mono">
-                      Ступінь: {kinshipToSelected.degree} {kinshipToSelected.degree === 1 ? 'крок' : kinshipToSelected.degree < 5 ? 'кроки' : 'кроків'}
-                    </span>
-
-                    {kinshipToSelected.coefficient > 0 && (
-                      <span className="px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300 font-semibold">
-                        Спільні гени (ДНК): ≈ {kinshipToSelected.coefficient}%
-                      </span>
-                    )}
-
-                    {kinshipToSelected.generationalDistance !== undefined && kinshipToSelected.generationalDistance !== 0 && (
-                      <span className="px-2 py-0.5 rounded-full bg-purple-100 dark:bg-purple-950/50 text-purple-800 dark:text-purple-300 font-semibold">
-                        Покоління: {kinshipToSelected.generationalDistance > 0 ? `+${kinshipToSelected.generationalDistance} (висхідне)` : `${kinshipToSelected.generationalDistance} (низхідне)`}
-                      </span>
-                    )}
-
-                    {kinshipToSelected.commonAncestors && kinshipToSelected.commonAncestors.length > 0 && (
-                      <span className="px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 font-semibold flex items-center gap-1">
-                        <Crown className="w-3 h-3 text-amber-500" />
-                        <span>Спільний предок: {getFullName(kinshipToSelected.commonAncestors[0])}</span>
-                      </span>
-                    )}
-                  </div>
-
-                  {/* Concise chain preview with clear horizontal scrollbar and navigation controls */}
-                  {kinshipToSelected.path && kinshipToSelected.path.length > 0 && (
-                    <div className="space-y-2 pt-1">
-                      <div className="flex items-center justify-between gap-2 text-xs">
-                        <span className="flex items-center gap-1.5 font-bold text-sky-800 dark:text-sky-300">
-                          <Route className="w-3.5 h-3.5 text-sky-500 shrink-0" />
-                          <span>Родинний ланцюжок ({kinshipToSelected.path.length} осіб):</span>
-                        </span>
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          <span className="text-[11px] text-slate-400 font-medium hidden sm:inline">
-                            (прокрутка знизу або стрілками)
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => handleScrollKinship('left')}
-                            disabled={!canScrollLeft}
-                            className={`p-1.5 rounded-lg border transition-all flex items-center justify-center ${
-                              canScrollLeft
-                                ? 'bg-white dark:bg-slate-800 text-sky-600 dark:text-sky-400 border-sky-300 dark:border-sky-700 hover:bg-sky-50 dark:hover:bg-sky-950/40 cursor-pointer shadow-xs active:scale-95'
-                                : 'bg-transparent text-neutral-300 dark:text-slate-700 border-neutral-200 dark:border-slate-800 cursor-not-allowed opacity-35'
-                            }`}
-                            title="Прокрутити вліво (←)"
-                          >
-                            <ChevronLeft className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleScrollKinship('right')}
-                            disabled={!canScrollRight}
-                            className={`p-1.5 rounded-lg border transition-all flex items-center justify-center ${
-                              canScrollRight
-                                ? 'bg-white dark:bg-slate-800 text-sky-600 dark:text-sky-400 border-sky-300 dark:border-sky-700 hover:bg-sky-50 dark:hover:bg-sky-950/40 cursor-pointer shadow-xs active:scale-95'
-                                : 'bg-transparent text-neutral-300 dark:text-slate-700 border-neutral-200 dark:border-slate-800 cursor-not-allowed opacity-35'
-                            }`}
-                            title="Прокрутити вправо (→)"
-                          >
-                            <ChevronRight className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      </div>
-
-                      {/* Scrollable chain container with prominent, tactile bottom scrollbar */}
-                      <div className="relative rounded-2xl bg-white/70 dark:bg-black/25 p-2 sm:p-2.5 border border-sky-200/60 dark:border-sky-900/40 shadow-xs">
-                        <div
-                          ref={kinshipChainScrollRef}
-                          onWheel={(e) => {
-                            if (e.deltaY !== 0) {
-                              e.currentTarget.scrollLeft += e.deltaY;
-                            }
-                          }}
-                          className="flex items-center gap-1.5 overflow-x-auto pb-2 pt-1 px-1 select-none custom-scrollbar cursor-grab active:cursor-grabbing"
-                        >
-                          {kinshipToSelected.path.map((step, sIdx) => {
-                            const stepP = databaseForKinship.persons[step.personId];
-                            if (!stepP) return null;
-                            const isStartStep = sIdx === 0;
-                            const isTargetStep = sIdx === kinshipToSelected.path.length - 1;
-                            const isRootP = rootPerson && rootPerson.id === stepP.id;
-                            return (
-                              <React.Fragment key={`kin_prev_${step.personId}_${sIdx}`}>
-                                {sIdx > 0 && (
-                                  <div className="flex flex-col items-center px-1 text-[10px] text-neutral-400 dark:text-slate-500 shrink-0">
-                                    <ArrowRight className="w-3.5 h-3.5 text-sky-500" />
-                                    <span className="text-[9px] font-semibold text-sky-600 dark:text-sky-400">
-                                      {step.relationFromPrevious || ''}
-                                    </span>
-                                  </div>
-                                )}
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    if (stepP.id !== person.id && onSelectPerson) {
-                                      onSelectPerson(stepP.id);
-                                    }
-                                  }}
-                                  className={`flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs text-left shrink-0 transition-all cursor-pointer ${
-                                    isTargetStep
-                                      ? 'bg-sky-600 text-white border-sky-500 font-bold shadow-sm ring-2 ring-sky-400/50'
-                                      : isStartStep
-                                      ? 'bg-amber-500/20 text-amber-900 dark:text-amber-300 border-amber-500/50 font-bold shadow-2xs'
-                                      : 'bg-white dark:bg-[#1a1e24] text-neutral-700 dark:text-slate-300 border-stone-200 dark:border-[#2d333b] hover:border-sky-400 hover:shadow-xs'
-                                  }`}
-                                  title={`Натисніть для перегляду: ${getFullName(stepP)}`}
-                                >
-                                  {isRootP && <Crown className="w-3 h-3 text-amber-500 shrink-0" />}
-                                  <span className="truncate max-w-[150px] font-medium">{getFullName(stepP)}</span>
-                                  {stepP.birthYear && (
-                                    <span className="text-[10px] opacity-75 font-mono">({stepP.birthYear})</span>
-                                  )}
-                                </button>
-                              </React.Fragment>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              ) : selectedKinshipPerson ? (
-                <div className="p-3 rounded-xl bg-stone-50 dark:bg-[#14171a] border border-stone-200 dark:border-[#2d3238] text-xs text-neutral-500 dark:text-slate-400">
-                  Прямий родинний ланцюжок між {getFullName(person)} та {getFullName(selectedKinshipPerson)} не знайдено або вони належать до різних незв'язаних гілок родоводу.
-                </div>
-              ) : null}
-            </div>
-
-            {/* Dangling links notice & 1-click cleanup */}
-            {(danglingSpouseIds.length > 0 || danglingChildIds.length > 0) && (
-              <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs shadow-xs animate-in fade-in duration-200">
-                <div className="flex items-start gap-3">
-                  <div className="w-8 h-8 rounded-xl bg-amber-500/20 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0 mt-0.5">
-                    <AlertTriangle className="w-4 h-4" />
-                  </div>
-                  <div className="space-y-0.5">
-                    <div className="font-bold text-amber-950 dark:text-amber-200 text-sm">
-                      У картці виявлено недійсні приховані зв'язки
-                    </div>
-                    <div className="text-xs text-amber-800/90 dark:text-amber-300/90">
-                      {danglingSpouseIds.length > 0 && (
-                        <span>• Подружжя з ID: <strong className="font-mono">{danglingSpouseIds.join(', ')}</strong> (немає в базі). </span>
-                      )}
-                      {danglingChildIds.length > 0 && (
-                        <span>• Дитина з ID: <strong className="font-mono">{danglingChildIds.join(', ')}</strong> (немає в базі). </span>
-                      )}
-                      Ці посилання не відображаються як окремі картки людей, але фіксуються в аудиті дерева як помилки.
-                    </div>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={handleCleanDanglingLinks}
-                  className="px-4 py-2 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-600 text-white shadow-xs transition-colors shrink-0 cursor-pointer"
-                >
-                  Очистити недійсні зв'язки
-                </button>
-              </div>
-            )}
-
-            {danglingSuccessMessage && (
-              <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-800 dark:text-emerald-300 text-xs font-semibold flex items-center gap-2 animate-in fade-in">
-                <Check className="w-4 h-4 text-emerald-600" />
-                <span>{danglingSuccessMessage}</span>
-              </div>
-            )}
-
-            {/* Two-Column Family Grid (Matching uploaded FamilySearch layout) */}
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
-              {/* Left Column: Подружжя і діти */}
-              <div className="bg-white dark:bg-[#1a1e24] rounded-2xl border border-stone-200 dark:border-[#2d333b] p-4 sm:p-5 shadow-xs space-y-4">
-                <div className="flex items-center justify-between pb-2 border-b border-stone-100 dark:border-[#272c33]">
-                  <h3 className="font-extrabold text-sm sm:text-base text-neutral-900 dark:text-white flex items-center gap-2">
-                    <Heart className="w-4 h-4 text-rose-500" />
-                    <span>Подружжя і діти</span>
-                  </h3>
-                  {!isReadOnly && onOpenAddRelation && (
-                    <button
-                      type="button"
-                      onClick={() => onOpenAddRelation('spouse', person.id)}
-                      className="text-xs font-bold text-cyan-600 dark:text-cyan-400 hover:underline uppercase tracking-wider flex items-center gap-1"
-                    >
-                      <Plus className="w-3 h-3" />
-                      Додати подружжя
-                    </button>
-                  )}
-                </div>
-
-                {/* Spouses List */}
-                <div className="space-y-3">
-                  {spouses.length > 0 ? (
-                    spouses.map((sp, spIdx) => (
-                      <div key={`sp_wrap_${sp.id}_${spIdx}`} className="space-y-3">
-                        {renderPersonCard(sp, false, 'Подружжя', undefined, `sp_card_${sp.id}_${spIdx}`)}
-                      </div>
-                    ))
-                  ) : (
-                    <div className="p-3 rounded-xl border border-dashed border-stone-200 dark:border-slate-800 text-center text-xs text-slate-400">
-                      Подружжя не вказано
-                    </div>
-                  )}
-
-                  {/* Highlighted Active Person Card */}
-                  {renderPersonCard(person, true, 'Вибрана особа', onStartEdit, `active_${person.id}`)}
-
-                  {!isReadOnly && onOpenAddRelation && (
-                    <button
-                      type="button"
-                      onClick={() => onOpenAddRelation('spouse', person.id)}
-                      className="w-full py-1.5 text-center text-xs font-bold uppercase tracking-wider text-cyan-600 dark:text-cyan-400 hover:bg-cyan-50 dark:hover:bg-cyan-950/30 rounded-xl transition-colors flex items-center justify-center gap-1"
-                    >
-                      <Plus className="w-3 h-3" />
-                      Додати родинний зв'язок подружжя
-                    </button>
-                  )}
-                </div>
-
-                {/* Children Collapsible Section */}
-                <div className="pt-2 border-t border-stone-100 dark:border-[#272c33] space-y-3">
-                  <button
-                    type="button"
-                    onClick={() => setIsSpouseChildrenOpen(!isSpouseChildrenOpen)}
-                    className="w-full flex items-center justify-between text-xs font-bold text-neutral-700 dark:text-slate-300 hover:text-neutral-900 dark:hover:text-white py-1 cursor-pointer"
-                  >
-                    <span className="flex items-center gap-1.5">
-                      <Baby className="w-3.5 h-3.5 text-sky-500" />
-                      <span>Діти ({allChildren.length})</span>
-                    </span>
-                    {isSpouseChildrenOpen ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-                  </button>
-
-                  {isSpouseChildrenOpen && (
-                    <div className="space-y-2.5 pl-2 border-l-2 border-slate-200 dark:border-[#2d333b]">
-                      {allChildren.length > 0 ? (
-                        allChildren.map((ch, chIdx) => renderPersonCard(ch, false, isPersonFemale(ch) ? 'Донька' : 'Син', undefined, `all_ch_${ch.id}_${chIdx}`))
-                      ) : (
-                        <div className="text-xs text-slate-400 py-1 italic">Дітей не записано</div>
-                      )}
-
-                      {!isReadOnly && onOpenAddRelation && (
-                        <button
-                          type="button"
-                          onClick={() => onOpenAddRelation('child', person.id)}
-                          className="py-1 text-xs font-bold uppercase tracking-wider text-cyan-600 dark:text-cyan-400 hover:underline flex items-center gap-1"
-                        >
-                          <Plus className="w-3 h-3" />
-                          Додати дитину
-                        </button>
-                      )}
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {/* Right Column: Батьки та брати/сестри */}
-              <div className="bg-white dark:bg-[#1a1e24] rounded-2xl border border-stone-200 dark:border-[#2d333b] p-4 sm:p-5 shadow-xs space-y-4">
-                <div className="flex items-center justify-between pb-2 border-b border-stone-100 dark:border-[#272c33] gap-2 flex-wrap">
-                  <h3 className="font-extrabold text-sm sm:text-base text-neutral-900 dark:text-white flex items-center gap-2">
-                    <Users className="w-4 h-4 text-amber-500" />
-                    <span>Батьки та брати/сестри</span>
-                  </h3>
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <button
-                      type="button"
-                      onClick={handleDeleteAncestorsClick}
-                      disabled={!hasAncestors}
-                      className={`px-2 py-1 rounded-lg border text-xs font-bold flex items-center gap-1 transition-colors ${
-                        !hasAncestors
-                          ? 'opacity-40 cursor-not-allowed border-stone-200 dark:border-slate-800 text-stone-400'
-                          : 'border-rose-500/30 hover:border-rose-500 hover:bg-rose-500/10 text-rose-600 dark:text-rose-400 cursor-pointer'
-                      }`}
-                      title={
-                        !hasAncestors
-                          ? 'У цієї особи немає висхідних предків у дереві'
-                          : 'Видалити всіх висхідних предків цієї особи'
-                      }
-                    >
-                      <GitFork className="w-3 h-3" />
-                      <span>Видалити предків</span>
-                      {!hasAncestors && <span className="text-[10px] font-normal opacity-60">(немає)</span>}
-                    </button>
-                    {!isReadOnly && (onOpenFamilyQuickAdd || onOpenAddRelation) && (!father || !mother) && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (onOpenFamilyQuickAdd) {
-                          onOpenFamilyQuickAdd();
-                        } else if (onOpenAddRelation) {
-                          onOpenAddRelation(!father ? 'father' : 'mother', person.id);
-                        }
-                      }}
-                      className="text-xs font-bold text-cyan-600 dark:text-cyan-400 hover:underline uppercase tracking-wider flex items-center gap-1 cursor-pointer"
-                    >
-                      <Plus className="w-3 h-3" />
-                      Додати батьків
-                    </button>
-                  )}
-                  </div>
-                </div>
-
-                {/* Parents Section */}
-                <div className="space-y-2.5">
-                  {father ? (
-                    renderPersonCard(father, false, 'Батько', undefined, `father_${father.id}`)
-                  ) : (
-                    !isReadOnly && onOpenAddRelation && (
-                      <button
-                        type="button"
-                        onClick={() => onOpenAddRelation('father', person.id)}
-                        className="w-full py-2.5 px-3 rounded-xl border border-dashed border-sky-300 dark:border-sky-800 hover:bg-sky-50 dark:hover:bg-sky-950/30 text-sky-600 dark:text-sky-400 text-xs font-bold flex items-center justify-center gap-1.5 transition-colors"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                        + ДОДАТИ БАТЬКА
-                      </button>
-                    )
-                  )}
-
-                  {mother ? (
-                    renderPersonCard(mother, false, 'Мати', undefined, `mother_${mother.id}`)
-                  ) : (
-                    !isReadOnly && onOpenAddRelation && (
-                      <button
-                        type="button"
-                        onClick={() => onOpenAddRelation('mother', person.id)}
-                        className="w-full py-2.5 px-3 rounded-xl border border-dashed border-rose-300 dark:border-rose-800 hover:bg-rose-50 dark:hover:bg-rose-950/30 text-rose-600 dark:text-rose-400 text-xs font-bold flex items-center justify-center gap-1.5 transition-colors"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                        + ДОДАТИ МАТІР
-                      </button>
-                    )
-                  )}
-
-                  {/* Marriage event of parents if available */}
-                  <div className="text-center py-1 text-[11px] text-slate-400 border-t border-b border-stone-100 dark:border-[#272c33] my-1">
-                    Немає подій, пов'язаних зі шлюбом
-                  </div>
-                </div>
-
-                {/* Parents' Children (Active Person + Siblings) */}
-                <div className="pt-2 border-t border-stone-100 dark:border-[#272c33] space-y-3">
-                  <button
-                    type="button"
-                    onClick={() => setIsParentsChildrenOpen(!isParentsChildrenOpen)}
-                    className="w-full flex items-center justify-between text-xs font-bold text-neutral-700 dark:text-slate-300 hover:text-neutral-900 dark:hover:text-white py-1 cursor-pointer"
-                  >
-                    <span className="flex items-center gap-1.5">
-                      <Users className="w-3.5 h-3.5 text-amber-500" />
-                      <span>Діти ({parentsChildren.length})</span>
-                    </span>
-                    {isParentsChildrenOpen ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-                  </button>
-
-                  {isParentsChildrenOpen && (
-                    <div className="space-y-2.5 pl-2 border-l-2 border-slate-200 dark:border-[#2d333b]">
-                      {parentsChildren.map((ch, pcIdx) => {
-                        const isThisPerson = ch.id === person.id;
-                        return renderPersonCard(
-                          ch,
-                          isThisPerson,
-                          isThisPerson ? 'Вибрана особа' : isPersonFemale(ch) ? 'Сестра' : 'Брат',
-                          isThisPerson ? onStartEdit : undefined,
-                          `parent_ch_${ch.id}_${pcIdx}`
-                        );
-                      })}
-
-                      <div className="flex items-center gap-3 pt-1 flex-wrap">
-                        {!isReadOnly && onOpenAddRelation && (
-                          <button
-                            type="button"
-                            onClick={() => onOpenAddRelation('sibling', person.id)}
-                            className="py-1 text-xs font-bold uppercase tracking-wider text-cyan-600 dark:text-cyan-400 hover:underline flex items-center gap-1"
-                          >
-                            <Plus className="w-3 h-3" />
-                            Додати дитину (брата/сестру)
-                          </button>
-                        )}
-                        {!isReadOnly && onOpenAddRelation && (!father || !mother) && (
-                          <button
-                            type="button"
-                            onClick={() => onOpenAddRelation(!father ? 'father' : 'mother', person.id)}
-                            className="py-1 text-xs font-bold uppercase tracking-wider text-cyan-600 dark:text-cyan-400 hover:underline flex items-center gap-1"
-                          >
-                            <Plus className="w-3 h-3" />
-                            Додати одного з батьків
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              </div>
-            </div>
-
-            {/* Spiritual Section: Хрещені, хресники та свідки */}
-            <div className="bg-white dark:bg-[#1a1e24] rounded-2xl border border-stone-200 dark:border-[#2d333b] p-4 sm:p-5 shadow-xs space-y-4">
-              <div className="flex items-center justify-between pb-2 border-b border-stone-100 dark:border-[#272c33]">
-                <h3 className="font-extrabold text-sm sm:text-base text-neutral-900 dark:text-white flex items-center gap-2">
-                  <Shield className="w-4 h-4 text-emerald-500" />
-                  <span>Духовні зв'язки (Хрещені, хресники та свідки)</span>
-                </h3>
-                {!isReadOnly && onOpenAddRelation && (
-                  <button
-                    type="button"
-                    onClick={() => onOpenAddRelation('godparent', person.id)}
-                    className="text-xs font-bold text-cyan-600 dark:text-cyan-400 hover:underline uppercase tracking-wider flex items-center gap-1"
-                  >
-                    <Plus className="w-3 h-3" />
-                    Додати хрещеного
-                  </button>
-                )}
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {/* Godparents List */}
-                <div className="space-y-2">
-                  <div className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                    Хрещені батьки (Куми) ({godparentsList.length})
-                  </div>
-                  {godparentsList.length > 0 ? (
-                    <div className="space-y-2">
-                      {godparentsList.map((gp, idx) => (
-                        <div
-                          key={`gp_${gp.id || ''}_${idx}`}
-                          onClick={() => {
-                            if (gp.person && onSelectPerson) onSelectPerson(gp.person.id);
-                          }}
-                          className={`p-2.5 rounded-xl border border-slate-200 dark:border-[#2d333b] bg-slate-50/50 dark:bg-[#1f242b] flex items-center justify-between ${
-                            gp.person ? 'cursor-pointer hover:border-emerald-400' : ''
-                          }`}
-                        >
-                          <div>
-                            <div className="font-bold text-xs text-neutral-900 dark:text-white">
-                              {gp.name}
-                            </div>
-                            <div className="text-[11px] text-emerald-600 dark:text-emerald-400">
-                              {gp.role || 'Хрещений'} {gp.notes ? `• ${gp.notes}` : ''}
-                            </div>
-                          </div>
-                          {gp.person && <ExternalLink className="w-3 h-3 text-slate-400" />}
-                        </div>
-                      ))}
-                    </div>
-                  ) : (
-                    <div className="p-3 rounded-xl border border-dashed border-stone-200 dark:border-slate-800 text-center text-xs text-slate-400">
-                      Хрещених батьків не записано
-                    </div>
-                  )}
-                </div>
-
-                {/* Godchildren List */}
-                <div className="space-y-2">
-                  <div className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                    Похресники (Хресники) ({godchildrenList.length})
-                  </div>
-                  {godchildrenList.length > 0 ? (
-                    <div className="space-y-2">
-                      {godchildrenList.map((gc, gcIdx) => (
-                        <div
-                          key={`gc_${gc.id}_${gcIdx}`}
-                          onClick={() => {
-                            if (onSelectPerson) onSelectPerson(gc.id);
-                          }}
-                          className="p-2.5 rounded-xl border border-slate-200 dark:border-[#2d333b] bg-slate-50/50 dark:bg-[#1f242b] flex items-center justify-between cursor-pointer hover:border-emerald-400"
-                        >
-                          <div>
-                            <div className="font-bold text-xs text-neutral-900 dark:text-white">
-                              {gc.lastName} {gc.firstName}
-                            </div>
-                            <div className="text-[11px] text-slate-400">
-                              {gc.birthYear ? `нар. ${gc.birthYear}` : ''}
-                            </div>
-                          </div>
-                          <ExternalLink className="w-3 h-3 text-slate-400" />
-                        </div>
-                      ))}
-                    </div>
-                  ) : (
-                    <div className="p-3 rounded-xl border border-dashed border-stone-200 dark:border-slate-800 text-center text-xs text-slate-400">
-                      Похресників не знайдено в базі
-                    </div>
-                  )}
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* Detailed Kinship Line Tab (Родинна лінія та зв'язок з вибраною особою) */}
-        {activeTab === 'kinship_line' && (
+                </span>
+                <span className="hidden sm:inline text-xs text-stone-500">Детальніше</span>
+                <ChevronDown className="w-4 h-4 text-stone-400 transition-transform group-open:rotate-180" />
+              </summary>
+              <div className="p-3 sm:p-4 pt-0 border-t border-stone-100 dark:border-stone-700">
           <div className="space-y-6">
             {/* Summary Overview Card */}
-            <div className="bg-gradient-to-br from-sky-500/10 via-amber-500/5 to-emerald-500/10 dark:from-sky-950/40 dark:via-[#1c2128] dark:to-emerald-950/20 rounded-2xl border border-sky-300/70 dark:border-sky-800/70 p-5 shadow-xs space-y-4">
+            <div className="bg-white dark:from-sky-950/40 dark:via-[#1c2128] dark:to-emerald-950/20 rounded-2xl border border-sky-300/70 dark:border-sky-800/70 p-5 shadow-xs space-y-4">
               <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3 border-b border-sky-200/60 dark:border-sky-900/40">
                 <div className="flex items-center gap-3">
                   <div className="w-10 h-10 rounded-2xl bg-sky-500/20 dark:bg-sky-500/30 flex items-center justify-center text-sky-600 dark:text-sky-400 shrink-0 shadow-xs">
@@ -2113,36 +1219,323 @@ export const PersonProfileView: React.FC<PersonProfileViewProps> = ({
               </div>
             )}
           </div>
+              </div>
+            </details>
+
+            {/* Dangling links notice & 1-click cleanup */}
+            {(danglingSpouseIds.length > 0 || danglingChildIds.length > 0) && (
+              <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs shadow-xs animate-in fade-in duration-200">
+                <div className="flex items-start gap-3">
+                  <div className="w-8 h-8 rounded-xl bg-amber-500/20 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0 mt-0.5">
+                    <AlertTriangle className="w-4 h-4" />
+                  </div>
+                  <div className="space-y-0.5">
+                    <div className="font-bold text-amber-950 dark:text-amber-200 text-sm">
+                      У картці виявлено недійсні приховані зв'язки
+                    </div>
+                    <div className="text-xs text-amber-800/90 dark:text-amber-300/90">
+                      {danglingSpouseIds.length > 0 && (
+                        <span>• Подружжя з ID: <strong className="font-mono">{danglingSpouseIds.join(', ')}</strong> (немає в базі). </span>
+                      )}
+                      {danglingChildIds.length > 0 && (
+                        <span>• Дитина з ID: <strong className="font-mono">{danglingChildIds.join(', ')}</strong> (немає в базі). </span>
+                      )}
+                      Ці посилання не відображаються як окремі картки людей, але фіксуються в аудиті дерева як помилки.
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleCleanDanglingLinks}
+                  className="px-4 py-2 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-600 text-white shadow-xs transition-colors shrink-0 cursor-pointer"
+                >
+                  Очистити недійсні зв'язки
+                </button>
+              </div>
+            )}
+
+            {danglingSuccessMessage && (
+              <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-800 dark:text-emerald-300 text-xs font-semibold flex items-center gap-2 animate-in fade-in">
+                <Check className="w-4 h-4 text-emerald-600" />
+                <span>{danglingSuccessMessage}</span>
+              </div>
+            )}
+
+            {/* Two-Column Family Grid (Matching uploaded FamilySearch layout) */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+              {/* Left Column: Подружжя і діти */}
+              <div className="bg-white dark:bg-[#1a1e24] rounded-2xl border border-stone-200 dark:border-[#2d333b] p-4 sm:p-5 shadow-xs space-y-4">
+                <div className="flex items-center justify-between gap-2 flex-wrap pb-2 border-b border-stone-100 dark:border-[#272c33]">
+                  <h3 className="font-extrabold text-sm sm:text-base text-neutral-900 dark:text-white flex items-center gap-2">
+                    <Heart className="w-4 h-4 text-rose-500" />
+                    <span>Подружжя і діти</span>
+                  </h3>
+                  {!isReadOnly && onOpenAddRelation && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenAddRelation('spouse', person.id)}
+                      className="text-xs font-medium text-stone-600 dark:text-stone-300 hover:underline flex items-center gap-1"
+                    >
+                      <Plus className="w-3 h-3" />
+                      Додати подружжя
+                    </button>
+                  )}
+                </div>
+
+                {/* Spouses List */}
+                <div className="space-y-3">
+                  {spouses.length > 0 ? (
+                    spouses.map((sp, spIdx) => (
+                      <div key={`sp_wrap_${sp.id}_${spIdx}`} className="space-y-3">
+                        {renderPersonCard(sp, false, 'Подружжя', undefined, `sp_card_${sp.id}_${spIdx}`)}
+                      </div>
+                    ))
+                  ) : (
+                    <div className="p-3 rounded-xl border border-dashed border-stone-200 dark:border-slate-800 text-center text-xs text-slate-400">
+                      Подружжя не вказано
+                    </div>
+                  )}
+
+                </div>
+
+                {/* Children Collapsible Section */}
+                <div className="pt-2 border-t border-stone-100 dark:border-[#272c33] space-y-3">
+                  <button
+                    type="button"
+                    onClick={() => setIsSpouseChildrenOpen(!isSpouseChildrenOpen)}
+                    className="w-full flex items-center justify-between text-xs font-bold text-neutral-700 dark:text-slate-300 hover:text-neutral-900 dark:hover:text-white py-1 cursor-pointer"
+                  >
+                    <span className="flex items-center gap-1.5">
+                      <Baby className="w-3.5 h-3.5 text-sky-500" />
+                      <span>Діти ({allChildren.length})</span>
+                    </span>
+                    {isSpouseChildrenOpen ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                  </button>
+
+                  {isSpouseChildrenOpen && (
+                    <div className="space-y-2.5 pl-2 border-l-2 border-slate-200 dark:border-[#2d333b]">
+                      {allChildren.length > 0 ? (
+                        allChildren.map((ch, chIdx) => renderPersonCard(ch, false, isPersonFemale(ch) ? 'Донька' : 'Син', undefined, `all_ch_${ch.id}_${chIdx}`))
+                      ) : (
+                        <div className="text-xs text-slate-400 py-1 italic">Дітей не записано</div>
+                      )}
+
+                      {!isReadOnly && onOpenAddRelation && (
+                        <button
+                          type="button"
+                          onClick={() => onOpenAddRelation('child', person.id)}
+                          className="py-1 text-xs font-medium text-stone-600 dark:text-stone-300 hover:underline flex items-center gap-1"
+                        >
+                          <Plus className="w-3 h-3" />
+                          Додати дитину
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Right Column: Батьки та брати/сестри */}
+              <div className="bg-white dark:bg-[#1a1e24] rounded-2xl border border-stone-200 dark:border-[#2d333b] p-4 sm:p-5 shadow-xs space-y-4">
+                <div className="flex items-center justify-between gap-2 flex-wrap pb-2 border-b border-stone-100 dark:border-[#272c33] gap-2 flex-wrap">
+                  <h3 className="font-extrabold text-sm sm:text-base text-neutral-900 dark:text-white flex items-center gap-2">
+                    <Users className="w-4 h-4 text-amber-500" />
+                    <span>Батьки та брати/сестри</span>
+                  </h3>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    {!isReadOnly && (onOpenFamilyQuickAdd || onOpenAddRelation) && !father && !mother && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (onOpenFamilyQuickAdd) {
+                          onOpenFamilyQuickAdd();
+                        } else if (onOpenAddRelation) {
+                          onOpenAddRelation(!father ? 'father' : 'mother', person.id);
+                        }
+                      }}
+                      className="text-xs font-medium text-stone-600 dark:text-stone-300 hover:underline flex items-center gap-1 cursor-pointer"
+                    >
+                      <Plus className="w-3 h-3" />
+                      Додати батьків
+                    </button>
+                  )}
+                  </div>
+                </div>
+
+                {/* Parents Section */}
+                <div className="space-y-2.5">
+                  {father ? (
+                    renderPersonCard(father, false, 'Батько', undefined, `father_${father.id}`)
+                  ) : (
+                    !isReadOnly && mother && (onOpenAddRelation || onOpenFamilyQuickAdd) && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenAddRelation ? onOpenAddRelation('father', person.id) : onOpenFamilyQuickAdd?.()}
+                        className="w-full py-2.5 px-3 rounded-xl border border-dashed border-stone-200 dark:border-stone-700 hover:bg-stone-50 dark:hover:bg-stone-800 text-stone-500 text-xs font-bold flex items-center justify-center gap-1.5 transition-colors"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        Додати батька
+                      </button>
+                    )
+                  )}
+
+                  {mother ? (
+                    renderPersonCard(mother, false, 'Мати', undefined, `mother_${mother.id}`)
+                  ) : (
+                    !isReadOnly && father && (onOpenAddRelation || onOpenFamilyQuickAdd) && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenAddRelation ? onOpenAddRelation('mother', person.id) : onOpenFamilyQuickAdd?.()}
+                        className="w-full py-2.5 px-3 rounded-xl border border-dashed border-stone-200 dark:border-stone-700 hover:bg-stone-50 dark:hover:bg-stone-800 text-stone-500 text-xs font-bold flex items-center justify-center gap-1.5 transition-colors"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        Додати матір
+                      </button>
+                    )
+                  )}
+
+                  {!father && !mother && <p className="text-xs text-stone-400">Батьків ще не додано</p>}
+                </div>
+
+                {/* Siblings; the current person already appears in the profile header. */}
+                <div className="pt-2 border-t border-stone-100 dark:border-[#272c33] space-y-3">
+                  <button
+                    type="button"
+                    onClick={() => setIsParentsChildrenOpen(!isParentsChildrenOpen)}
+                    className="w-full flex items-center justify-between text-xs font-bold text-neutral-700 dark:text-slate-300 hover:text-neutral-900 dark:hover:text-white py-1 cursor-pointer"
+                  >
+                    <span className="flex items-center gap-1.5">
+                      <Users className="w-3.5 h-3.5 text-amber-500" />
+                      <span>Брати та сестри ({siblings.length})</span>
+                    </span>
+                    {isParentsChildrenOpen ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                  </button>
+
+                  {isParentsChildrenOpen && (
+                    <div className="space-y-2.5 pl-2 border-l-2 border-slate-200 dark:border-[#2d333b]">
+                      {siblings.length ? siblings.map((sibling, index) => renderPersonCard(
+                        sibling, false, isPersonFemale(sibling) ? 'Сестра' : 'Брат', undefined, `sibling_${sibling.id}_${index}`
+                      )) : <p className="text-xs text-stone-400">Братів і сестер ще не додано</p>}
+
+                      <div className="flex items-center gap-3 pt-1 flex-wrap">
+                        {!isReadOnly && onOpenAddRelation && (
+                          <button
+                            type="button"
+                            onClick={() => onOpenAddRelation('sibling', person.id)}
+                            className="py-1 text-xs font-medium text-stone-600 dark:text-stone-300 hover:underline flex items-center gap-1"
+                          >
+                            <Plus className="w-3 h-3" />
+                            Додати брата / сестру
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Spiritual Section: Хрещені, хресники та свідки */}
+            <details key={`spiritual-${person.id}`} className="group rounded-xl border border-stone-200 dark:border-stone-700 bg-white dark:bg-[#1a1e24]">
+              <summary className="flex items-center gap-3 p-3 sm:px-4 cursor-pointer list-none [&::-webkit-details-marker]:hidden text-sm font-medium rounded-xl focus-visible:outline-2 focus-visible:outline-amber-500">
+                <Shield className="w-4 h-4 text-stone-400" />
+                <span className="flex-1">Духовні зв’язки{godparentsList.length + godchildrenList.length > 0 && <span className="ml-2 text-stone-400">{godparentsList.length + godchildrenList.length}</span>}</span>
+                <ChevronDown className="w-4 h-4 text-stone-400 group-open:rotate-180" />
+              </summary>
+              <div className="p-4 space-y-4 border-t border-stone-100 dark:border-stone-700">
+              <div className="flex items-center justify-between gap-2 flex-wrap pb-2 border-b border-stone-100 dark:border-[#272c33]">
+                {!isReadOnly && onOpenAddRelation && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenAddRelation('godparent', person.id)}
+                    className="text-xs font-medium text-stone-600 dark:text-stone-300 hover:underline flex items-center gap-1"
+                  >
+                    <Plus className="w-3 h-3" />
+                    Додати хрещеного
+                  </button>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {/* Godparents List */}
+                <div className="space-y-2">
+                  <div className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                    Хрещені батьки (Куми) ({godparentsList.length})
+                  </div>
+                  {godparentsList.length > 0 ? (
+                    <div className="space-y-2">
+                      {godparentsList.map((gp, idx) => (
+                        <div
+                          key={`gp_${gp.id || ''}_${idx}`}
+                          onClick={() => {
+                            if (gp.person && onSelectPerson) onSelectPerson(gp.person.id);
+                          }}
+                          className={`p-2.5 rounded-xl border border-slate-200 dark:border-[#2d333b] bg-slate-50/50 dark:bg-[#1f242b] flex items-center justify-between ${
+                            gp.person ? 'cursor-pointer hover:border-emerald-400' : ''
+                          }`}
+                        >
+                          <div>
+                            <div className="font-bold text-xs text-neutral-900 dark:text-white">
+                              {gp.name}
+                            </div>
+                            <div className="text-[11px] text-emerald-600 dark:text-emerald-400">
+                              {gp.role || 'Хрещений'} {gp.notes ? `• ${gp.notes}` : ''}
+                            </div>
+                          </div>
+                          {gp.person && <ExternalLink className="w-3 h-3 text-slate-400" />}
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="p-3 rounded-xl border border-dashed border-stone-200 dark:border-slate-800 text-center text-xs text-slate-400">
+                      Хрещених батьків не записано
+                    </div>
+                  )}
+                </div>
+
+                {/* Godchildren List */}
+                <div className="space-y-2">
+                  <div className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                    Похресники (Хресники) ({godchildrenList.length})
+                  </div>
+                  {godchildrenList.length > 0 ? (
+                    <div className="space-y-2">
+                      {godchildrenList.map((gc, gcIdx) => (
+                        <div
+                          key={`gc_${gc.id}_${gcIdx}`}
+                          onClick={() => {
+                            if (onSelectPerson) onSelectPerson(gc.id);
+                          }}
+                          className="p-2.5 rounded-xl border border-slate-200 dark:border-[#2d333b] bg-slate-50/50 dark:bg-[#1f242b] flex items-center justify-between cursor-pointer hover:border-emerald-400"
+                        >
+                          <div>
+                            <div className="font-bold text-xs text-neutral-900 dark:text-white">
+                              {gc.lastName} {gc.firstName}
+                            </div>
+                            <div className="text-[11px] text-slate-400">
+                              {gc.birthYear ? `нар. ${gc.birthYear}` : ''}
+                            </div>
+                          </div>
+                          <ExternalLink className="w-3 h-3 text-slate-400" />
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="p-3 rounded-xl border border-dashed border-stone-200 dark:border-slate-800 text-center text-xs text-slate-400">
+                      Похресників не знайдено в базі
+                    </div>
+                  )}
+                </div>
+              </div>
+              </div>
+            </details>
+          </div>
         )}
 
         {activeTab === 'bio' && (
           <div className="space-y-5">
             {/* Quick Biographical Fact Badges */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-              {person.birthDate && (
-                <div className="p-3 rounded-xl bg-white dark:bg-[#1a1e24] border border-stone-200 dark:border-[#2d333b]">
-                  <span className="text-[10px] uppercase font-bold text-slate-400 block">Дата народження</span>
-                  <span className="text-sm font-semibold text-neutral-900 dark:text-white">{person.birthDate}</span>
-                </div>
-              )}
-              {person.birthPlace && (
-                <div className="p-3 rounded-xl bg-white dark:bg-[#1a1e24] border border-stone-200 dark:border-[#2d333b]">
-                  <span className="text-[10px] uppercase font-bold text-slate-400 block">Місце народження</span>
-                  <span className="text-sm font-semibold text-neutral-900 dark:text-white">{person.birthPlace}</span>
-                </div>
-              )}
-              {person.deathDate && (
-                <div className="p-3 rounded-xl bg-white dark:bg-[#1a1e24] border border-stone-200 dark:border-[#2d333b]">
-                  <span className="text-[10px] uppercase font-bold text-slate-400 block">Дата смерті</span>
-                  <span className="text-sm font-semibold text-neutral-900 dark:text-white">{person.deathDate}</span>
-                </div>
-              )}
-              {person.deathPlace && (
-                <div className="p-3 rounded-xl bg-white dark:bg-[#1a1e24] border border-stone-200 dark:border-[#2d333b]">
-                  <span className="text-[10px] uppercase font-bold text-slate-400 block">Місце смерті</span>
-                  <span className="text-sm font-semibold text-neutral-900 dark:text-white">{person.deathPlace}</span>
-                </div>
-              )}
               {person.occupation && (
                 <div className="p-3 rounded-xl bg-white dark:bg-[#1a1e24] border border-stone-200 dark:border-[#2d333b]">
                   <span className="text-[10px] uppercase font-bold text-slate-400 block">Професія / Діяльність</span>
@@ -2170,6 +1563,17 @@ export const PersonProfileView: React.FC<PersonProfileViewProps> = ({
                 </div>
               )}
             </div>
+
+            <details className="rounded-xl border border-stone-200 dark:border-stone-700 bg-white dark:bg-[#1a1e24]">
+              <summary className="px-4 py-3 cursor-pointer text-sm font-medium">Дослідницькі відомості</summary>
+              <dl className="px-4 pb-4 grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
+                {fsCode && <><dt className="text-stone-500">Код особи</dt><dd className="font-mono break-all">{fsCode}</dd></>}
+                {(person.clan || getPersonRodName(person)) && <><dt className="text-stone-500">Рід</dt><dd>{formatClanName(person.clan || getPersonRodName(person))}</dd></>}
+                {person.researchBranch && person.researchBranch !== "Без прив'язки" && <><dt className="text-stone-500">Гілка</dt><dd>{person.researchBranch}</dd></>}
+                <dt className="text-stone-500">Пошук метрик</dt><dd>{getMetricStatusConfig(getMetricSearchStatus(person)).label}</dd>
+                <dt className="text-stone-500">Статус</dt><dd>{person.isLiving ? 'Жива особа' : 'Померлий'}</dd>
+              </dl>
+            </details>
 
             {/* Tags */}
             {person.tags && person.tags.length > 0 && (
@@ -2218,9 +1622,9 @@ export const PersonProfileView: React.FC<PersonProfileViewProps> = ({
           </div>
         )}
 
-        {activeTab === 'events' && (
+        {activeTab === 'bio' && (
           <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#1a1e24] border border-stone-200 dark:border-[#2d333b] space-y-4">
-            <div className="flex items-center justify-between pb-2 border-b border-stone-100 dark:border-[#272c33]">
+            <div className="flex items-center justify-between gap-2 flex-wrap pb-2 border-b border-stone-100 dark:border-[#272c33]">
               <h4 className="font-bold text-sm text-neutral-900 dark:text-white flex items-center gap-2">
                 <Calendar className="w-4 h-4 text-amber-500" />
                 <span>Хронологія життя та прив'язка розворотів метрик</span>
@@ -2352,16 +1756,6 @@ export const PersonProfileView: React.FC<PersonProfileViewProps> = ({
           </div>
         )}
 
-        {activeTab === 'photos' && person.photos && (
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-            {person.photos.map((ph, idx) => (
-              <div key={idx} className="rounded-xl overflow-hidden border border-stone-200 dark:border-slate-800 bg-black/5">
-                <img src={ph} alt={`Фото ${idx + 1}`} className="w-full h-44 object-cover hover:scale-105 transition-transform" />
-              </div>
-            ))}
-          </div>
-        )}
-
         {activeTab === 'documents' && (
           <div className="space-y-4">
             <PersonDocumentsSection
@@ -2371,67 +1765,9 @@ export const PersonProfileView: React.FC<PersonProfileViewProps> = ({
               }}
               isReadOnly={isReadOnly}
             />
+
           </div>
         )}
-      </div>
-
-      {/* Footer status bar */}
-      <div className="px-6 py-3 border-t border-stone-200 dark:border-[#2b3038] bg-white dark:bg-[#1a1e24] flex items-center justify-between text-xs text-slate-400 shrink-0">
-        <div className="flex items-center gap-2">
-          <span>Статус:</span>
-          <span className="font-semibold text-neutral-700 dark:text-neutral-300">
-            {person.isLiving ? 'Жива особа' : 'Померлий'}
-          </span>
-        </div>
-        <div className="flex items-center gap-2 flex-wrap">
-          <button
-            type="button"
-            onClick={handleDeleteAncestorsClick}
-            disabled={!hasAncestors}
-            className={`px-3 py-1.5 rounded-lg border font-semibold flex items-center gap-1.5 cursor-pointer text-xs transition-colors shrink-0 whitespace-nowrap ${
-              !hasAncestors
-                ? 'opacity-40 cursor-not-allowed border-stone-200 dark:border-slate-800 text-stone-400'
-                : 'border-amber-500/40 hover:border-amber-500 hover:bg-amber-500/10 text-amber-600 dark:text-amber-400 cursor-pointer'
-            }`}
-            title={
-              !hasAncestors
-                ? 'У цієї особи немає висхідних предків у дереві'
-                : 'Видалити всіх висхідних предків цієї особи'
-            }
-          >
-            <GitFork className="w-3.5 h-3.5" />
-            <span>Видалити предків</span>
-            {!hasAncestors && <span className="text-[10px] font-normal opacity-60">(немає)</span>}
-          </button>
-          {onDeletePerson && !isReadOnly && (
-            <button
-              type="button"
-              onClick={onDeletePerson}
-              className="px-3 py-1.5 rounded-lg border border-rose-500/30 hover:border-rose-500/60 hover:bg-rose-500/10 text-rose-600 dark:text-rose-400 font-semibold flex items-center gap-1.5 cursor-pointer text-xs transition-colors"
-              title="Видалити особу з бази даних"
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-              <span>Видалити</span>
-            </button>
-          )}
-          {!isReadOnly && (
-            <button
-              type="button"
-              onClick={onStartEdit}
-              className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-stone-950 font-bold text-xs flex items-center gap-1.5 cursor-pointer"
-            >
-              <Pencil className="w-3.5 h-3.5" />
-              Редагувати картку
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={onClose}
-            className="px-3 py-1.5 rounded-lg border border-stone-300 dark:border-slate-700 hover:bg-stone-100 dark:hover:bg-slate-800 text-neutral-700 dark:text-neutral-300 font-semibold cursor-pointer"
-          >
-            Закрити
-          </button>
-        </div>
       </div>
 
       {/* Confirmation Modal Fallback for Deleting Ancestors */}

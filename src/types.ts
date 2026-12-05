@@ -158,11 +158,14 @@ export interface Person {
 
 export interface PersonDocumentItem {
   id: string;
+  personId?: string;
   title: string;
   url: string;
   type?: 'photo' | 'metric' | 'revision' | 'confession' | 'passport' | 'military' | 'certificate' | 'other' | string;
   storageType?: 'github' | 'gdrive' | 'firestore' | 'external';
   githubPath?: string;
+  driveFileId?: string;
+  originalFileName?: string;
   year?: string | number;
   archiveRef?: string;
   page?: string;
