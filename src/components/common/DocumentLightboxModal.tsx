@@ -59,6 +59,17 @@ export const DocumentLightboxModal: React.FC<DocumentLightboxModalProps> = ({
 
   const containerRef = useRef<HTMLDivElement>(null);
   const parsed = parseDocumentViewerUrl(document.url);
+  const githubRepository = (() => {
+    try {
+      const source = new URL(document.url);
+      if (source.protocol !== 'https:' || !['github.com', 'raw.githubusercontent.com'].includes(source.hostname)) return null;
+      const [, owner, repo] = source.pathname.split('/');
+      if (!owner || !repo || ![owner, repo].every((part) => /^[A-Za-z0-9_.-]+$/.test(part))) return null;
+      return { url: `https://github.com/${owner}/${repo}`, label: `${owner}/${repo}` };
+    } catch {
+      return null;
+    }
+  })();
 
   // Reset transform
   const handleReset = () => {
@@ -314,6 +325,22 @@ export const DocumentLightboxModal: React.FC<DocumentLightboxModalProps> = ({
                 <div>
                   <span className="text-neutral-400 block">Аркуш / Сторінка:</span>
                   <span className="font-mono text-neutral-300">{document.page}</span>
+                </div>
+              )}
+
+              {githubRepository && (
+                <div>
+                  <span className="text-neutral-400 block">Репозиторій GitHub:</span>
+                  <a
+                    href={githubRepository.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 mt-0.5 text-purple-300 underline underline-offset-2 hover:text-purple-100 break-all"
+                    title="Відкрити репозиторій у GitHub"
+                  >
+                    <span>{githubRepository.label}</span>
+                    <ExternalLink className="w-3 h-3 shrink-0" />
+                  </a>
                 </div>
               )}
 
