@@ -4,7 +4,6 @@
  */
 
 import { Person, PersonDocumentItem } from '../types';
-import { isPersonLiving } from '../rodovid/utils/privacy';
 import { generatePersonArchivePath, getGitHubConfig } from './githubService';
 
 export interface StorageRoutingPolicy {
@@ -24,7 +23,13 @@ export interface StorageRoutingPolicy {
  */
 export function isPersonDeceased(person?: Person | null): boolean {
   if (!person) return false;
-  return !isPersonLiving(person);
+  if (person.isLiving === true) return false;
+  if (person.isLiving === false) return true;
+  return [person.deathDate, person.deathYear].some((value) => {
+    const match = String(value || '').match(/\b(\d{3,4})\b/);
+    const year = match ? Number(match[1]) : 0;
+    return year > 0 && year <= new Date().getFullYear();
+  });
 }
 
 /**
@@ -33,8 +38,8 @@ export function isPersonDeceased(person?: Person | null): boolean {
  * - Living relatives -> Google Drive (private, GDPR-compliant cloud storage with access control)
  */
 export function getStorageRoutingPolicy(person?: Person | null): StorageRoutingPolicy {
-  const isLiving = person ? isPersonLiving(person) : false;
-  const isDeceased = !isLiving;
+  const isLiving = person?.isLiving === true;
+  const isDeceased = isPersonDeceased(person);
 
   const githubConfig = getGitHubConfig();
   const personName = person
@@ -66,9 +71,9 @@ export function getStorageRoutingPolicy(person?: Person | null): StorageRoutingP
 
   return {
     targetStorage: 'gdrive',
-    isLiving: true,
+    isLiving,
     isDeceased: false,
-    title: 'Google Диск (для живої особи)',
+    title: isLiving ? 'Google Диск (для живої особи)' : 'Google Диск (статус життя не вказано)',
     badgeLabel: '🌿 Google Диск (Приватне)',
     badgeColor: 'blue',
     description:
@@ -96,23 +101,19 @@ export function validateStorageChoice(
   person: Person | null | undefined,
   chosenStorage: 'github' | 'gdrive' | 'firestore' | 'external'
 ): { isValid: boolean; warning?: string } {
-  if (!person) return { isValid: true };
-
-  const isLiving = isPersonLiving(person);
-
-  if (isLiving && chosenStorage === 'github') {
+  if (!isPersonDeceased(person) && chosenStorage !== 'gdrive') {
     return {
-      isValid: true,
+      isValid: false,
       warning:
-        '⚠️ Особа є живою! Публікація документів у GitHub-репозиторій може зробити персональні дані загальнодоступними. Якщо це приватний репозиторій — це допустимо, але рекомендується використовувати Google Drive.'
+        'Документи живих осіб та осіб із невідомим статусом зберігаються у Google Drive.'
     };
   }
 
-  if (!isLiving && chosenStorage === 'gdrive') {
+  if (isPersonDeceased(person) && chosenStorage !== 'github') {
     return {
-      isValid: true,
+      isValid: false,
       warning:
-        '💡 Підказка: Для померлих предків краще зберігати метричні книги та архівні скани в GitHub Архіві, щоб зберегти структуровану історію роду.'
+        'Документи померлої особи зберігаються в архіві GitHub.'
     };
   }
 
